@@ -1,0 +1,481 @@
+<!DOCTYPE html>
+<html lang="et">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Maailmakaardi riigimäng</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <style>
+    :root {
+      --bg: #070d19;
+      --bar: rgba(15, 23, 42, 0.92);
+      --text: #f8fafc;
+      --muted: #cbd5e1;
+      --accent: #38bdf8;
+      --ok: #22c55e;
+      --bad: #ef4444;
+      --warn: #f59e0b;
+      --border: rgba(148, 163, 184, 0.25);
+    }
+
+    * { box-sizing: border-box; }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+    }
+
+    #map {
+      position: fixed;
+      inset: 0;
+      width: 100vw;
+      height: 100vh;
+      background: #070d19;
+      z-index: 1;
+    }
+
+    .hud-top {
+      position: fixed;
+      top: 12px;
+      left: 12px;
+      right: 12px;
+      z-index: 1000;
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      background: var(--bar);
+      backdrop-filter: blur(8px);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 10px 16px;
+      box-shadow: 0 12px 30px rgba(0, 0, 0, 0.45);
+    }
+
+    .target-wrap {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    .target-label {
+      color: var(--muted);
+      font-size: 0.92rem;
+    }
+
+    .target-name {
+      font-size: 1.35rem;
+      font-weight: 800;
+      color: #e0f2fe;
+      background: rgba(2, 132, 199, 0.35);
+      border: 1px solid rgba(56, 189, 248, 0.55);
+      padding: 4px 12px;
+      border-radius: 10px;
+    }
+
+    .meta {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      font-weight: 600;
+      font-size: 0.92rem;
+      flex-wrap: wrap;
+    }
+
+    .meta b { color: var(--accent); }
+    .meta .wrongs b { color: #f87171; }
+
+    button {
+      background: var(--accent);
+      color: #04101d;
+      border: none;
+      border-radius: 8px;
+      padding: 7px 12px;
+      font-size: 0.88rem;
+      font-weight: 700;
+      cursor: pointer;
+    }
+
+    button:hover { filter: brightness(1.08); }
+
+    button.ghost {
+      background: rgba(30, 41, 59, 0.92);
+      color: var(--text);
+      border: 1px solid var(--border);
+    }
+
+    button.zoom-btn {
+      background: rgba(14, 165, 233, 0.22);
+      color: #e0f2fe;
+      border: 1px solid rgba(56, 189, 248, 0.5);
+    }
+
+    .hud-bottom {
+      position: fixed;
+      bottom: 12px;
+      left: 12px;
+      right: 12px;
+      z-index: 1000;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      pointer-events: none;
+    }
+
+    .status-pill {
+      pointer-events: auto;
+      align-self: flex-start;
+      background: var(--bar);
+      backdrop-filter: blur(8px);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 9px 14px;
+      font-weight: 600;
+      font-size: 0.94rem;
+      box-shadow: 0 10px 24px rgba(0, 0, 0, 0.4);
+    }
+
+    .status-pill.ok {
+      border-color: rgba(34, 197, 94, 0.6);
+      color: #86efac;
+    }
+
+    .status-pill.bad {
+      border-color: rgba(239, 68, 68, 0.6);
+      color: #fca5a5;
+    }
+
+    .hints-panel {
+      pointer-events: auto;
+      display: none;
+      background: rgba(15, 23, 42, 0.95);
+      backdrop-filter: blur(8px);
+      border: 1px solid rgba(245, 158, 11, 0.6);
+      color: #fef3c7;
+      border-radius: 12px;
+      padding: 11px 15px;
+      font-size: 0.92rem;
+      line-height: 1.45;
+      max-width: 680px;
+      box-shadow: 0 12px 28px rgba(0, 0, 0, 0.5);
+    }
+
+    .loading {
+      position: fixed;
+      inset: 0;
+      background: #070d19;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      font-size: 1.15rem;
+      font-weight: 600;
+      z-index: 2000;
+    }
+  </style>
+</head>
+<body>
+  <div id="loading" class="loading">Laen realistlikku kaarti...</div>
+
+  <div class="hud-top">
+    <div class="target-wrap">
+      <span class="target-label">Klõpsa riigil:</span>
+      <span id="targetName" class="target-name">...</span>
+      <button id="zoomAreaBtn" class="zoom-btn" type="button">Suurenda riiki</button>
+      <button id="resetViewBtn" class="ghost" type="button">Kogu maailm</button>
+    </div>
+
+    <div class="meta">
+      <span>Voor: <b id="roundNum">1</b>/<b id="totalNum">15</b></span>
+      <span>Punktid: <b id="score">0</b></span>
+      <span class="wrongs">Valed: <b id="wrongCount">0</b>/5</span>
+      <button id="skipBtn" class="ghost" type="button">Jäta vahele</button>
+    </div>
+  </div>
+
+  <div class="hud-bottom">
+    <div id="statusMsg" class="status-pill">Leia kaardilt küsitud riik.</div>
+    <div id="hintBox" class="hints-panel"></div>
+  </div>
+
+  <div id="map"></div>
+
+  <script>
+    const COUNTRIES = [
+      { iso: "EST", name: "Eesti", hints: ["Asub Põhja-Euroopas Läänemere idakaldal.", "Piirneb lõunas Lätiga ja idas Venemaaga.", "Soome lahest põhja pool asub Soome."] },
+      { iso: "FIN", name: "Soome", hints: ["Asub Põhja-Euroopas Läänemere ja Botnia lahe ääres.", "Piirneb läänes Rootsiga, põhjas Norraga ja idas Venemaaga.", "Eestist otse üle lahe põhja suunas."] },
+      { iso: "SWE", name: "Rootsi", hints: ["Asub Skandinaavia poolsaare idaosas.", "Piirneb läänes Norraga ja kirdes Soomega.", "Asub Läänemere läänekaldal."] },
+      { iso: "NOR", name: "Norra", hints: ["Asub Skandinaavia poolsaare lääneosas Põhja-Atlandi ääres.", "Väga pikk ja fjordiderohke rannajoon.", "Piirneb idas Rootsi, Soome ja Venemaaga."] },
+      { iso: "FRA", name: "Prantsusmaa", hints: ["Asub Lääne-Euroopas.", "Piirneb kirdes Belgia ja Saksamaaga, kagus Itaaliaga ja edelas Hispaaniaga.", "Ulatub La Manche'i väinast Vahemereni."] },
+      { iso: "ESP", name: "Hispaania", hints: ["Asub Edela-Euroopas Pürenee poolsaarel.", "Piirneb läänes Portugaliga ja kirdes Prantsusmaaga.", "Lõunas eraldab seda Aafrikast Gibraltari väin."] },
+      { iso: "ITA", name: "Itaalia", hints: ["Asub Lõuna-Euroopas Vahemeres.", "Meenutab kujult kõrge kontsaga saabast.", "Põhjas piirneb Prantsusmaa, Šveitsi, Austria ja Sloveeniaga."] },
+      { iso: "DEU", name: "Saksamaa", hints: ["Asub Kesk-Euroopas.", "Piirneb põhjas Taaniga, läänes Prantsusmaa ja Hollandiga, idas Poolaga.", "Ulatub Põhjamerest ja Läänemerest Alpideni."] },
+      { iso: "POL", name: "Poola", hints: ["Asub Kesk-Euroopas Läänemere lõunakaldal.", "Piirneb läänes Saksamaaga, lõunas Tšehhi ja Slovakkiaga, idas Ukraina ja Valgevenega.", "Kirdes piirneb Leeduga."] },
+      { iso: "BRA", name: "Brasiilia", hints: ["Lõuna-Ameerika suurim riik, asub mandri idaosas Atlandi ookeani ääres.", "Piirneb peaaegu kõigi Lõuna-Ameerika riikidega.", "Seal asub suur osa Amazonase vihmametsast."] },
+      { iso: "ARG", name: "Argentina", hints: ["Asub Lõuna-Ameerika lõunaosas.", "Piirneb läänes Tšiiliga ja põhjas Boliivia, Paraguay ning Brasiiliaga.", "Idas piirneb Atlandi ookeaniga."] },
+      { iso: "CHL", name: "Tšiili", hints: ["Asub Lõuna-Ameerika läänerannikul Vaikse ookeani ääres.", "Väga pikk ja kitsas riik põhja-lõuna suunal.", "Piirneb idas Argentinaga."] },
+      { iso: "CAN", name: "Kanada", hints: ["Asub Põhja-Ameerika põhjaosas.", "Piirneb lõunas ja loodes (Alaska) USA-ga.", "Maailma suuruselt teine riik."] },
+      { iso: "MEX", name: "Mehhiko", hints: ["Asub Põhja-Ameerika lõunaosas.", "Piirneb põhjas USA-ga ning kagus Guatemala ja Belize'iga.", "Asub Vaikse ookeani ja Mehhiko lahe vahel."] },
+      { iso: "EGY", name: "Egiptus", hints: ["Asub Põhja-Aafrika kirdeosas.", "Piirneb läänes Liibüaga ja lõunas Sudaaniga.", "Asub Vahemere ja Punase mere ääres."] },
+      { iso: "ZAF", name: "Lõuna-Aafrika Vabariik", hints: ["Asub Aafrika mandri kõige lõunapoolsemas tipus.", "Ulatub Atlandi ookeanist India ookeanini.", "Piirneb põhjas Namiibia, Botswana ja Zimbabwega."] },
+      { iso: "MDG", name: "Madagaskar", hints: ["Suur saareriik India ookeanis.", "Asub Kagu-Aafrika ranniku (Mosambiigi) lähedal.", "Maismaapiir puudub."] },
+      { iso: "JPN", name: "Jaapan", hints: ["Saareriik Ida-Aasias Vaikses ookeanis.", "Asub Korea poolsaarest ja Hiinast ida pool.", "Koosneb neljast suuremast ja tuhandetest väiksematest saartest."] },
+      { iso: "IND", name: "India", hints: ["Suur riik Lõuna-Aasias India ookeani ääres.", "Kujult kolmnurkne poolsaar, mis ulatub lõunasse.", "Piirneb loodes Pakistaniga ning põhjas Hiina ja Nepaliga."] },
+      { iso: "AUS", name: "Austraalia", hints: ["Asub lõunapoolkeral India ja Vaikse ookeani vahel.", "Kogu mandrit hõlmav riik.", "Asub Indoneesiast lõunas ja Uus-Meremaast loodes."] }
+    ];
+
+    let deck = [];
+    let currentIndex = 0;
+    let score = 0;
+    let wrongAttempts = 0;
+    let roundLocked = false;
+    let geoJsonLayer = null;
+    let countryLayers = {};
+
+    const targetNameEl = document.getElementById("targetName");
+    const roundNumEl = document.getElementById("roundNum");
+    const totalNumEl = document.getElementById("totalNum");
+    const scoreEl = document.getElementById("score");
+    const wrongCountEl = document.getElementById("wrongCount");
+    const statusMsgEl = document.getElementById("statusMsg");
+    const hintBoxEl = document.getElementById("hintBox");
+    const zoomAreaBtn = document.getElementById("zoomAreaBtn");
+    const resetViewBtn = document.getElementById("resetViewBtn");
+    const skipBtn = document.getElementById("skipBtn");
+    const loadingEl = document.getElementById("loading");
+
+    const map = L.map("map", {
+      center: [22, 12],
+      zoom: 2,
+      minZoom: 2,
+      maxZoom: 9,
+      worldCopyJump: true,
+      zoomControl: false
+    });
+
+    L.control.zoom({ position: "bottomright" }).addTo(map);
+
+    L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}", {
+      attribution: "Tiles &copy; Esri",
+      maxZoom: 19
+    }).addTo(map);
+
+    function shuffle(arr) {
+      const a = [...arr];
+      for (let i = a.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [a[i], a[j]] = [a[j], a[i]];
+      }
+      return a;
+    }
+
+    function baseStyle() {
+      return {
+        fillColor: "#ffffff",
+        fillOpacity: 0.04,
+        color: "#f8fafc",
+        weight: 1.2,
+        opacity: 0.6
+      };
+    }
+
+    function hoverStyle() {
+      return {
+        fillColor: "#38bdf8",
+        fillOpacity: 0.28,
+        color: "#e0f2fe",
+        weight: 2,
+        opacity: 0.95
+      };
+    }
+
+    fetch("https://raw.githubusercontent.com/johan/world.geo.json/master/countries.geo.json")
+      .then((res) => res.json())
+      .then((data) => {
+        geoJsonLayer = L.geoJSON(data, {
+          style: baseStyle,
+          onEachFeature: (feature, layer) => {
+            const iso = feature.id;
+            if (iso) {
+              countryLayers[iso] = layer;
+            }
+
+            layer.on("mouseover", () => {
+              if (!roundLocked && layer.options.fillColor === "#ffffff") {
+                layer.setStyle(hoverStyle());
+              }
+            });
+
+            layer.on("mouseout", () => {
+              if (!roundLocked && layer.options.fillColor === "#38bdf8") {
+                layer.setStyle(baseStyle());
+              }
+            });
+
+            layer.on("click", () => handleCountryClick(feature, layer));
+          }
+        }).addTo(map);
+
+        loadingEl.style.display = "none";
+        startGame();
+      })
+      .catch(() => {
+        loadingEl.textContent = "Kaardi laadimine ebaõnnestus. Kontrolli internetiühendust.";
+      });
+
+    function startGame() {
+      deck = shuffle(COUNTRIES).slice(0, 15);
+      currentIndex = 0;
+      score = 0;
+      scoreEl.textContent = "0";
+      totalNumEl.textContent = String(deck.length);
+      loadRound();
+    }
+
+    function resetLayers() {
+      if (!geoJsonLayer) return;
+      geoJsonLayer.eachLayer((layer) => {
+        layer.setStyle(baseStyle());
+      });
+    }
+
+    function zoomToTargetArea() {
+      const current = deck[currentIndex];
+      if (!current) return;
+      const targetLayer = countryLayers[current.iso];
+      if (targetLayer && targetLayer.getBounds) {
+        const bounds = targetLayer.getBounds().pad(0.65);
+        map.fitBounds(bounds, { maxZoom: 6, animate: true });
+      }
+    }
+
+    function loadRound() {
+      roundLocked = false;
+      wrongAttempts = 0;
+      resetLayers();
+
+      const current = deck[currentIndex];
+      targetNameEl.textContent = current.name;
+      roundNumEl.textContent = String(currentIndex + 1);
+      wrongCountEl.textContent = "0";
+
+      statusMsgEl.className = "status-pill";
+      statusMsgEl.textContent = `Klõpsa kaardil riigil: ${current.name} (väikeste riikide jaoks kasuta „Suurenda riiki” või hiirerullikut).`;
+      hintBoxEl.style.display = "none";
+      hintBoxEl.innerHTML = "";
+    }
+
+    function handleCountryClick(feature, layer) {
+      if (roundLocked) return;
+
+      const current = deck[currentIndex];
+      const clickedIso = feature.id;
+
+      if (clickedIso === current.iso) {
+        roundLocked = true;
+        score += 1;
+        scoreEl.textContent = String(score);
+
+        layer.setStyle({
+          fillColor: "#22c55e",
+          fillOpacity: 0.45,
+          color: "#86efac",
+          weight: 2.5,
+          opacity: 1
+        });
+
+        statusMsgEl.className = "status-pill ok";
+        statusMsgEl.textContent = `Õige! See on ${current.name} (+1 punkt).`;
+
+        setTimeout(() => {
+          nextRound();
+        }, 1500);
+      } else {
+        wrongAttempts += 1;
+        wrongCountEl.textContent = String(wrongAttempts);
+
+        layer.setStyle({
+          fillColor: "#ef4444",
+          fillOpacity: 0.42,
+          color: "#fca5a5",
+          weight: 2,
+          opacity: 1
+        });
+
+        setTimeout(() => {
+          if (!roundLocked) {
+            layer.setStyle(baseStyle());
+          }
+        }, 850);
+
+        statusMsgEl.className = "status-pill bad";
+        if (wrongAttempts < 5) {
+          statusMsgEl.textContent = `Vale klõps! Proovi uuesti (${5 - wrongAttempts} katset vihjeteni).`;
+        } else {
+          zoomToTargetArea();
+          statusMsgEl.textContent = `5 valet katset täis – suumisin piirkonda ja avasin vihjed riigi ${current.name} kohta:`;
+          showHints(current);
+        }
+      }
+    }
+
+    function showHints(country) {
+      hintBoxEl.style.display = "block";
+      hintBoxEl.innerHTML = "• " + country.hints.join("<br>• ");
+    }
+
+    function nextRound() {
+      currentIndex += 1;
+      if (currentIndex >= deck.length) {
+        roundLocked = true;
+        targetNameEl.textContent = "Mäng läbi";
+        statusMsgEl.className = "status-pill ok";
+        statusMsgEl.textContent = `Lõpptulemus: ${score} punkti ${deck.length}-st.`;
+        hintBoxEl.style.display = "block";
+        hintBoxEl.innerHTML = `<button onclick="startGame()" type="button">Mängi uuesti</button>`;
+      } else {
+        loadRound();
+      }
+    }
+
+    zoomAreaBtn.addEventListener("click", zoomToTargetArea);
+
+    resetViewBtn.addEventListener("click", () => {
+      map.setView([22, 12], 2, { animate: true });
+    });
+
+    skipBtn.addEventListener("click", () => {
+      if (roundLocked) return;
+      roundLocked = true;
+      const current = deck[currentIndex];
+      const targetLayer = countryLayers[current.iso];
+
+      if (targetLayer) {
+        targetLayer.setStyle({
+          fillColor: "#f59e0b",
+          fillOpacity: 0.45,
+          color: "#fde68a",
+          weight: 2.5,
+          opacity: 1
+        });
+        map.fitBounds(targetLayer.getBounds().pad(0.6), { maxZoom: 5 });
+      }
+
+      statusMsgEl.className = "status-pill bad";
+      statusMsgEl.textContent = `Vahele jäetud – kollasega on ${current.name}.`;
+
+      setTimeout(() => {
+        nextRound();
+      }, 2200);
+    });
+  </script>
+</body>
+</html>
